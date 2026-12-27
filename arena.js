@@ -26,6 +26,8 @@ class Arena {
     this.changes = new Map();
     this.events = [];
     this.throws = [];
+    this.bullets = [];
+    this.finished = [];
     this.impacts = [];
     // Clear paths into the western glade. Exchange ends each round.
     const west = [
@@ -117,6 +119,7 @@ class Arena {
     this.members = this.members.filter((p) => p.id !== id);
     this.players = this.players.filter((p) => p.id !== id);
     this.throws = this.throws.filter((g) => g.source.id !== id);
+    this.bullets = this.bullets.filter((b) => b.source.id !== id);
     const sides = new Set(this.players.map((p) => this.side(p)));
     if (sides.size <= 1) {
       this.phase = 'over';
@@ -155,7 +158,21 @@ class Arena {
       return;
     }
 
-    for (const p of this.players) if (p.hp) this.move(p, dt);
+    for (const p of this.players) {
+      p.oldX = p.x;
+      p.oldY = p.y;
+      if (p.hp) this.move(p, dt);
+    }
+    this.bullets = this.bullets.filter((b) => {
+      const travel = b.speed * dt;
+      const step = Math.min(b.remaining, travel);
+      const stopped = this.trace(b, step, step / travel);
+      if (stopped || b.remaining <= 0) {
+        this.finished.push(b);
+        return false;
+      }
+      return true;
+    });
     for (const g of this.throws) {
       g.time -= dt;
       if (g.time <= 0) this.detonate(g);
@@ -201,6 +218,7 @@ class Arena {
     const drawn = !a || (b && b.alive === a.alive && b.hp === a.hp);
     this.winner = drawn ? '' : a.side;
     const finished = !drawn && ++this.scores[this.winner] >= 2;
+    this.bullets.length = 0;
     this.phase = finished ? 'over' : 'between';
     this.time = finished ? 0 : 3;
   }
@@ -267,7 +285,7 @@ class Arena {
     p.kick = 0.13;
     if (w.reload) {
       for (let i = 0; i < w.pellets; i++) {
-        const offset = w.pellets === 1 ? Math.random() * 2 - 1 : (i * 2) / (w.pellets - 1) - 1;
+        const offset = Math.random() * 2 - 1;
         this.shoot(p, w, p.angle + offset * w.spread);
       }
       if (!s.ammo && s.res) p.reload = w.reload;
@@ -296,45 +314,77 @@ class Arena {
     return q.hp > 0 && this.side(p) !== this.side(q);
   }
 
-  shoot(p, w, a) {
-    const dx = cos(a),
-      dy = sin(a);
-    let distance = w.range,
+  shoot(p, w, angle) {
+    const b = {
+      source: p,
+      x: p.x,
+      y: p.y,
+      dx: cos(p.angle),
+      dy: sin(p.angle),
+      damage: w.damage,
+      speed: w.speed,
+      remaining: w.range,
+      barrel: w.len,
+      range: w.range,
+    };
+    // Check the barrel itself so a muzzle touching cover cannot shoot through it.
+    if (this.trace(b, w.len, 0)) return;
+    b.dx = cos(angle);
+    b.dy = sin(angle);
+    b.startX = b.x;
+    b.startY = b.y;
+    this.bullets.push(b);
+  }
+
+  // Find the earliest contact along this tick's segment, in each target's
+  // moving frame. For the barrel check, use only the current positions.
+  trace(b, distance, fraction) {
+    const dx = b.dx * distance,
+      dy = b.dy * distance;
+    let first = Infinity,
       cover = -1,
       victim = null;
-    // Return the first forward intersection of the ray and a circle.
-    const contact = (o, r) => {
-      const x = o.x - p.x,
-        y = o.y - p.y;
-      const along = x * dx + y * dy,
-        side = x * dy - y * dx;
-      if (along < 0 || along - r > distance || Math.abs(side) > r) return Infinity;
-      return Math.max(0, along - Math.sqrt(r * r - side * side));
-    };
+    function contact(x, y, vx, vy, radius) {
+      const outside = x * x + y * y - radius * radius;
+      if (outside <= 0) return 0;
+      const dot = x * vx + y * vy;
+      if (dot <= 0) return Infinity;
+      const len2 = vx * vx + vy * vy;
+      const discriminant = dot * dot - len2 * outside;
+      if (discriminant < 0) return Infinity;
+      const t = (dot - Math.sqrt(discriminant)) / len2;
+      return t <= 1 ? t : Infinity;
+    }
     for (let i = 0; i < this.objects.length; i++) {
       const o = this.objects[i];
       if (!o.hp) continue;
-      const d = contact(o, o.r * o.size);
-      if (d < distance) {
-        distance = d;
+      const x = o.x - b.x,
+        y = o.y - b.y,
+        r = o.r * o.size;
+      if (Math.abs(x) > r + Math.abs(dx) || Math.abs(y) > r + Math.abs(dy)) continue;
+      const t = contact(x, y, dx, dy, r);
+      if (t < first) {
+        first = t;
         cover = i;
       }
     }
-    for (const q of this.players)
-      if (this.enemy(p, q)) {
-        const d = contact(q, 38);
-        if (d < distance) {
-          distance = d;
-          victim = q;
-        }
+    for (const q of this.players) {
+      if (!this.enemy(b.source, q)) continue;
+      const x = fraction ? q.oldX : q.x,
+        y = fraction ? q.oldY : q.y;
+      const t = contact(x - b.x, y - b.y, dx - (q.x - x) * fraction, dy - (q.y - y) * fraction, 38);
+      if (t < first) {
+        first = t;
+        victim = q;
       }
-    if (victim) this.impacts.push({ source: p, target: victim, base: w.damage });
-    else if (cover >= 0) this.cover(cover, w.damage);
-    if (distance > w.len)
-      this.effect('trail', p.x + w.len * dx, p.y + w.len * dy, 0.085, {
-        ex: p.x + distance * dx,
-        ey: p.y + distance * dy,
-      });
+    }
+    const travel = distance * Math.min(1, first);
+    b.x += b.dx * travel;
+    b.y += b.dy * travel;
+    b.remaining -= travel;
+    if (victim) this.impacts.push({ source: b.source, target: victim, base: b.damage });
+    else if (cover >= 0) this.cover(cover, b.damage);
+    return first !== Infinity;
   }
 
   slash(p, w) {
@@ -395,7 +445,20 @@ class Arena {
         kick,
       };
     });
+    // Send each segment once, including the last partial one before impact.
+    // Clients animate the same path without predicting travel through walls.
+    const shots = [...this.bullets, ...this.finished].map((b) => {
+      const flown = b.range - b.barrel - b.remaining;
+      const path = [b.startX, b.startY, b.x, b.y, b.dx, b.dy, b.speed, flown].map(
+        (n) => Math.round(n * 1000) / 1000,
+      );
+      b.startX = b.x;
+      b.startY = b.y;
+      return path;
+    });
+    this.finished.length = 0;
     const data = {
+      shots,
       phase: this.phase,
       time: this.time,
       round: this.round,

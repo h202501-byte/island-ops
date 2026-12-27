@@ -6,7 +6,7 @@ const src = ['shared.js', 'arena.js']
   .map((f) => fs.readFileSync(__dirname + '/../' + f, 'utf8'))
   .join('\n');
 const context = vm.createContext({});
-const { Arena, Gear, spawn } = vm.runInContext(src + '\n({Arena,Gear,spawn})', context);
+const { Arena, Gear, spawn, weapons } = vm.runInContext(src + '\n({Arena,Gear,spawn,weapons})', context);
 const setRandom = (n) => vm.runInContext('Math.random=()=>' + n, context);
 setRandom(0.5);
 const create = (n = 2, mode = 'solo', kit = {}) =>
@@ -69,6 +69,11 @@ test('round wins, equipment refresh, hit and cover deltas', () => {
     a.cover(0, 500);
     shoot(a, 0, 1, { held: true });
     step(a, 30);
+    // Stop firing after the fifth shot, then let the last rounds arrive.
+    a.input('p0', { held: false });
+    assert.equal(a.players[0].stock[0].ammo, 25);
+    assert(a.players[1].hp > 0);
+    step(a, 12);
     const s = a.snapshot();
     assert.equal(s.events.filter((e) => e.type === 'hit').length, 5);
     assert.equal(s.changes[0][1], 0);
@@ -89,7 +94,7 @@ test('team friendly fire off, no premature win, last side wins', () => {
   buddy.x = (p.x + q.x) / 2;
   buddy.y = (p.y + q.y) / 2;
   shoot(a);
-  step(a);
+  step(a, 15);
   assert.equal(buddy.hp, 100);
   assert.equal(q.hp, 80);
   q.hp = 0;
@@ -114,7 +119,7 @@ test('simultaneous lethal shots draw', () => {
   step(a, 180);
   shoot(a);
   shoot(a, 1, 0);
-  step(a);
+  step(a, 10);
   assert.equal(a.phase, 'between');
   assert.equal(a.winner, '');
   assert.equal(a.scores.p0, 0);
@@ -128,7 +133,7 @@ test('20% cutoff and critical-only helmet mitigation', () => {
       const a = create(2, 'solo', { helmet, vest: 0 });
       step(a, 180);
       shoot(a);
-      step(a);
+      step(a, 15);
       const event = a.snapshot().events.find((e) => e.type === 'hit');
       assert.equal(event.critical, roll < 0.2);
       assert.equal(event.damage, roll < 0.2 ? Math.round(66 * (1 - Gear.helmet[helmet])) : 22);
@@ -220,20 +225,127 @@ test('cover blocks fire, shrinks and disappears', () => {
   const [p, q] = a.players;
   a.objects = [{ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, hp: 145, max: 145, r: 80, size: 1 }];
   shoot(a);
-  step(a);
+  step(a, 5);
   assert.equal(a.snapshot().changes[0][1], 25);
   assert(a.objects[0].size < 1 && a.objects[0].size > 0.5);
   step(a, 90);
   shoot(a);
-  step(a);
+  step(a, 5);
   assert.equal(a.snapshot().changes[0][1], 0);
   assert.equal(q.hp, 100);
   step(a, 90);
   shoot(a);
-  step(a);
+  step(a, 10);
   assert(q.hp < 100);
 });
 
+test('finite speed, all eight guns and shot travel per tick', () => {
+  const speeds = ['awm', 'sks', 'm4', 'vector', 'pump'].map((id) => weapons[id].speed);
+  for (let i = 1; i < speeds.length; i++) assert(speeds[i - 1] > speeds[i]);
+  for (const id of [...Gear.choices.primary, ...Gear.choices.secondary].filter(Boolean)) {
+    const w = weapons[id];
+    const pistol = w.group === '권총';
+    const a = create(
+      1,
+      'training',
+      pistol ? { primary: '', mainAmmo: 0, secondary: id } : { primary: id },
+    );
+    a.objects = [];
+    a.input('p0', { angle: 0, fire: true });
+    step(a);
+    assert.equal(a.bullets.length, w.pellets);
+    const start = a.bullets[0].x;
+    assert.equal(start, spawn.x + w.len);
+    step(a, 3);
+    assert(Math.abs(a.bullets[0].x - start - w.speed / 20) < 1e-6);
+    const [x0, , x1] = a.snapshot().shots[0];
+    assert(Math.abs(x1 - x0 - w.speed / 20) < 0.002);
+    step(a, 100);
+    assert.equal(a.bullets.length, 0);
+    const last = a.snapshot().shots[0];
+    assert(Math.abs(last[2] - spawn.x - w.range) < 0.001);
+    assert.equal(a.snapshot().shots.length, 0);
+  }
+});
+test('random spread stays bounded, including all nine independent pellets', () => {
+  for (const id of ['awm', 'sks', 'm4', 'vector', 'pump', 'p92', 'eagle', 'revolver']) {
+    const w = weapons[id];
+    const a = create(
+      1,
+      'training',
+      w.group === '권총' ? { primary: '', mainAmmo: 0, secondary: id } : { primary: id },
+    );
+    a.objects = [];
+    vm.runInContext('Math.random=seeded(727)', context);
+    const angles = new Set();
+    for (let i = 0; i < 20; i++) {
+      const p = a.players[0];
+      p.stock[p.slot].ammo = w.cap;
+      p.cooldown = 0;
+      a.input(p.id, { angle: 0, fire: true });
+      step(a);
+      assert.equal(a.bullets.length, w.pellets);
+      for (const b of a.bullets) {
+        let angle = Math.atan2(b.dy, b.dx);
+        assert(Math.abs(angle) <= w.spread);
+        angles.add(angle);
+      }
+      a.bullets = [];
+    }
+    assert.equal(angles.size, 20 * w.pellets);
+    assert(Math.min(...angles) < 0 && Math.max(...angles) > 0);
+  }
+  setRandom(0.5);
+});
+test('shots are not locked onto targets, can be dodged or intercepted', () => {
+  for (const dodging of [true, false]) {
+    const a = create();
+    a.objects = [];
+    step(a, 180);
+    const [p, q] = a.players;
+    Object.assign(p, { x: 0, y: 0 });
+    Object.assign(q, { x: 695, y: dodging ? 0 : -65 });
+    a.input(p.id, { angle: 0, fire: true });
+    a.input(q.id, { dy: 1, run: true });
+    step(a, 10);
+    assert.equal(q.hp, 100);
+    step(a, 12);
+    assert.equal(q.hp, dodging ? 100 : 80);
+  }
+});
+test('a bullet stops at first cover, even inside the barrel or between ticks', () => {
+  for (const position of [64, 200, 450]) {
+    const a = create(2, 'solo', { primary: 'awm' });
+    step(a, 180);
+    const [p, q] = a.players;
+    Object.assign(p, { x: 0, y: 0 });
+    Object.assign(q, { x: 350, y: 0 });
+    const o = { x: position, y: 0, r: 2, hp: 145, max: 145, size: 1 };
+    a.objects = [o];
+    shoot(a);
+    step(a, 10);
+    assert.equal(o.hp, position < 350 ? 25 : 145);
+    assert.equal(q.hp, position < 350 ? 100 : 0);
+    assert.equal(a.bullets.length, 0);
+  }
+});
+test('flight stops at max range and rounds never carry bullets forward', () => {
+  const a = create();
+  step(a, 180);
+  const [p, q] = a.players;
+  Object.assign(p, { x: 0, y: 0 });
+  Object.assign(q, { x: 809, y: 0 });
+  a.objects = [];
+  shoot(a);
+  step(a, 30);
+  assert.equal(q.hp, 100);
+  shoot(a);
+  step(a, 2);
+  assert.equal(a.bullets.length, 1);
+  a.beginRound();
+  assert.equal(a.bullets.length, 0);
+  assert.equal(a.snapshot().shots.length, 0);
+});
 for (const [name, fn] of tests) {
   fn();
   console.log('ok', name);

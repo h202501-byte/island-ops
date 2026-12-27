@@ -113,7 +113,7 @@ function pick(field) {
           ? '0 kg'
           : armor
             ? `${field === 'helmet' ? '치명타' : '전체'} 피해 −${(Gear[field][value] * 100) | 0}% · ${kg(Gear.grams[field][value])} kg`
-            : `${w.group} · ${w.cap}발 · ${kg(Gear.gun[value][0])} kg<br>피해 ${w.damage}${w.pellets > 1 ? '×9' : ''} · 사거리 ${w.range}`;
+            : `${w.group} · ${w.cap}발 · ${kg(Gear.gun[value][0])} kg<br>피해 ${w.damage}${w.pellets > 1 ? '×9' : ''} · 사거리 ${w.range}<br>탄속 ${w.speed} · 퍼짐 ±${((w.spread * 180) / Math.PI).toFixed(1)}°`;
         return `<button class="item ${kit[field] === value ? 'selected' : ''}" ${Gear.valid(next) ? '' : 'disabled'}><div>${gearArt(field, value)}</div>${name}<small>${Gear.valid(next) ? stat : '무게 초과'}</small></button>`;
       })
       .join('')}</div>${weightBox(kit)}`,

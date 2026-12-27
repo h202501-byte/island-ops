@@ -141,9 +141,14 @@ for (let i = 0; i < 1050; i++) {
 const terrainTiles = new Map(),
   tile = 640,
   density = 1.5;
-function terrainTile(i, j) {
+function terrainTile(i, j, capacity) {
   const key = i + ',' + j;
-  if (terrainTiles.has(key)) return terrainTiles.get(key);
+  if (terrainTiles.has(key)) {
+    const cached = terrainTiles.get(key);
+    terrainTiles.delete(key);
+    terrainTiles.set(key, cached);
+    return cached;
+  }
   const x = i * tile,
     y = j * tile,
     ctx = surface((tile + 4) * density);
@@ -169,14 +174,16 @@ function terrainTile(i, j) {
   for (let obj of details)
     if (obj.x > x - 55 && obj.y > y - 55 && obj.x < x + tile + 55 && obj.y < y + tile + 55)
       drawDetail(ctx, obj);
-  if (terrainTiles.size >= 25) terrainTiles.delete(terrainTiles.keys().next().value);
+  while (terrainTiles.size >= capacity) terrainTiles.delete(terrainTiles.keys().next().value);
   terrainTiles.set(key, ctx.canvas);
   return ctx.canvas;
 }
 function ground(c, left, top, w, h, time) {
+  // The wider camera can exceed 25 tiles on large displays. Keep the entire viewport resident.
+  const capacity = Math.max(25, (Math.ceil(w / tile) + 1) * (Math.ceil(h / tile) + 1));
   for (let i = Math.floor(left / tile); i * tile < left + w; i++)
     for (let j = Math.floor(top / tile); j * tile < top + h; j++) {
-      const t = terrainTile(i, j);
+      const t = terrainTile(i, j, capacity);
       c.drawImage(t, 3, 3, tile * density, tile * density, i * tile, j * tile, tile + 0.4, tile + 0.4);
     }
   c.save();

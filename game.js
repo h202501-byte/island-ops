@@ -9,6 +9,7 @@ function resize() {
   zoom = clamp(Math.min(width / 1330, height / 800), 0.55, 1.65);
   if (document.body.classList.contains('battling'))
     zoom = clamp(Math.min(width / 1560, height / 900), 0.43, 1.55);
+  zoom /= 1.5;
   pixelRatio = Math.min(devicePixelRatio, 2);
   world.width = width * pixelRatio;
   world.height = height * pixelRatio;
@@ -118,6 +119,7 @@ function receiveState(next) {
     if (training && state) notify('훈련을 다시 시작했어');
   }
   state = next;
+  state.arrival = performance.now();
   actors = state.players.map((p) => {
     const prev = actors.find((q) => q.id === p.id);
     return { ...p, tx: p.x, ty: p.y, x: prev?.x ?? p.x, y: prev?.y ?? p.y };
@@ -292,6 +294,7 @@ function effects(front) {
       b = 1 - t;
     c.globalAlpha = t;
     if (e.type === 'damage') {
+      c.scale(1.5, 1.5);
       c.textAlign = 'center';
       c.font = (e.critical ? 'bold 26px' : 'bold 21px') + ' Barlow';
       c.strokeStyle = ink;
@@ -300,13 +303,6 @@ function effects(front) {
       let label = (e.critical ? 'CRIT! ' : '') + e.damage;
       c.strokeText(label, 0, -b * 45);
       c.fillText(label, 0, -b * 45);
-    } else if (e.type === 'trail') {
-      c.beginPath();
-      c.moveTo(0, 0);
-      c.lineTo(e.ex - e.x, e.ey - e.y);
-      c.lineWidth = 3;
-      c.strokeStyle = '#fffaca';
-      c.stroke();
     } else if (e.type === 'chip') circle(c, 0, 0, e.r * t, e.col);
     else if (e.type === 'throw') {
       c.globalAlpha = 1;
@@ -334,6 +330,36 @@ function effects(front) {
     c.restore();
   }
 }
+function drawShots() {
+  // 20 snapshots per second. Interpolate only up to the confirmed endpoint.
+  const progress = clamp((performance.now() - state.arrival) / 50, 0, 1);
+  for (const [x0, y0, x1, y1, dx, dy, speed, flown] of state.shots ?? []) {
+    const x = x0 + (x1 - x0) * progress,
+      y = y0 + (y1 - y0) * progress;
+    const tail = Math.min(speed * 0.028, 70, flown - hypot(x1 - x, y1 - y));
+    if (tail < 1) continue;
+    c.save();
+    c.translate(x, y);
+    c.rotate(atan2(dy, dx));
+    const glow = c.createLinearGradient(-tail, 0, 0, 0);
+    glow.addColorStop(0, '#ff9c1600');
+    glow.addColorStop(0.68, '#ffac1b');
+    glow.addColorStop(1, '#fff9c8');
+    c.lineWidth = clamp(4 / zoom, 5, 9);
+    c.strokeStyle = glow;
+    c.beginPath();
+    c.moveTo(-tail, 0);
+    c.lineTo(0, 0);
+    c.stroke();
+    c.strokeStyle = '#fffde4';
+    c.lineWidth = clamp(2 / zoom, 2.5, 5);
+    c.beginPath();
+    c.moveTo(-tail * 0.43, 0);
+    c.lineTo(0, 0);
+    c.stroke();
+    c.restore();
+  }
+}
 function render() {
   const w = width / zoom,
     h = height / zoom;
@@ -357,6 +383,7 @@ function render() {
       let friend = room.mode === 'team' && player.team === p.team;
       c.save();
       c.translate(p.x, p.y - 54);
+      c.scale(1.5, 1.5);
       c.fillStyle = ink;
       c.fillRect(-32, -4, 64, 8);
       c.fillStyle = friend ? '#65deff' : '#ff7564';
@@ -371,11 +398,13 @@ function render() {
       c.restore();
     }
   }
+  drawShots();
   effects(false);
   effects(true);
   c.restore();
   c.save();
   c.translate(aim.x, aim.y);
+  c.scale(1.5, 1.5);
   let gap = 7 + kick * 38;
   let cross = new Path2D();
   for (let j = 0; j < 4; j++) {
