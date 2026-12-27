@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#91cf60" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60'%3E%3Ccircle cx='30' cy='30' r='28' fill='%23ffe5c8' stroke='%23202b35' stroke-width='4'/%3E%3Ccircle cx='30' cy='30' r='13' fill='%2364666b'/%3E%3C/svg%3E"
+    />
+    <title>Island Ops · 아일랜드 옵스</title>
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./home.css" />
+  </head>
+  <body class="atHome">
+    <div id="home">
+      <div id="brand"></div>
+      <nav id="shortcuts"></nav>
+      <div id="columns">
+        <section class="box" id="locker">
+          <div class="heading">
+            <h1 id="gearHeading">장비 로드아웃</h1>
+            <button
+              class="square"
+              id="restore"
+              title="기본 장비로 초기화"
+              aria-label="기본 장비로 초기화"
+            ></button>
+          </div>
+          <div id="gearGrid"></div>
+          <div id="stats"></div>
+        </section>
+        <section id="lobby">
+          <div id="profile" class="box">
+            <label for="nickname">닉네임</label>
+            <div class="entry">
+              <input id="nickname" maxlength="12" autocomplete="off" placeholder="닉네임 입력" /><button
+                id="dice"
+                title="무작위 닉네임"
+                aria-label="무작위 닉네임"
+              ></button>
+            </div>
+          </div>
+          <button class="action gold" id="create">방 만들기</button>
+          <button class="action blue" id="join">방 참가하기</button>
+          <button class="action" id="practice">훈련장</button>
+        </section>
+        <section class="box" id="room" hidden></section>
+      </div>
+    </div>
+    <canvas id="world" aria-label="훈련 섬 게임 화면"></canvas>
+    <main id="hud">
+      <div id="logo" aria-label="Island Ops">
+        <svg viewBox="0 0 82 75" aria-hidden="true">
+          <g stroke="#192936" stroke-width="4" stroke-linejoin="round">
+            <circle cx="41" cy="40" r="30" fill="#ffb630" />
+            <path d="M13 47Q42 34 69 47L60 60H20Z" fill="#ffe36b" stroke="none" />
+            <path d="M28 58Q35 44 31 21L36 22Q44 43 40 57Z" fill="#bf7740" />
+            <path
+              d="M33 24Q19 22 6 35Q6 17 26 17Q12 14 6 20Q12 1 31 12Q32 5 39 2L38 13Q57 2 64 17Q52 15 44 20Q61 22 57 40Q49 29 38 26L42 34L32 28Q22 32 20 43Q14 34 25 26Z"
+              fill="#62ce48"
+            />
+            <path d="M8 58Q39 43 74 57L64 65H16Z" fill="#ffe176" />
+            <path
+              d="M4 59Q12 63 24 60Q34 58 44 61T65 60L78 58Q69 69 55 69L31 72Q11 70 4 59Z"
+              fill="#5ae2f3"
+            />
+          </g>
+        </svg>
+        <div>ISLAND <b>OPS</b></div>
+      </div>
+      <canvas id="compass" width="960" height="122"></canvas>
+      <aside id="tools">
+        <button id="map" title="전체 지도 (M)">
+          <canvas id="mini" width="420" height="420"></canvas><span>N</span><kbd>M</kbd>
+        </button>
+        <div id="actions">
+          <button id="help" title="조작법 (H)" aria-label="조작법">
+            <svg viewBox="0 0 24 24">
+              <rect x="1.5" y="5" width="21" height="14" rx="2.5" />
+              <path
+                d="M5 9h.2M9.5 9h.2M14 9h.2M18.5 9h.2M5 12h.2M9.5 12h.2M14 12h.2M18.5 12h.2M8 15.5h8"
+              />
+            </svg>
+          </button>
+          <button id="full" title="전체 화면 (F)" aria-label="전체 화면">
+            <svg viewBox="0 0 24 24"><path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15" /></svg>
+          </button>
+          <button id="settings" title="설정 (Esc)" aria-label="설정">
+            <svg viewBox="0 0 24 24">
+              <path
+                d="M10 2H14L15 5L17 6L20 5.7L22 9L20 11V13L22 15L20 18.4L17 18L15 19L14 22H10L9 19L7 18L4 18.4L2 15L4 13V11L2 9L4 5.7L7 6L9 5Z"
+              />
+              <circle cx="12" cy="12" r="3.4" />
+            </svg>
+          </button>
+        </div>
+      </aside>
+      <section id="status">
+        <div id="armor">
+          <button id="helmet" title="헬멧">
+            <svg viewBox="0 0 40 36">
+              <path
+                d="M4 22C0 1 34 -6 36 17L38 21L36 24L26 22L23 32H13L12 28H6Z"
+                fill="#c5d1da"
+                stroke="#101e2a"
+                stroke-width="2.5"
+              />
+              <path fill="#8196a7" d="M6 22L34 16L37 21L24 20L22 30H14V26L7 26Z" />
+              <path fill="#fff" d="M7 18Q8 7 21 7Q12 10 11 17Z" />
+              <circle cx="18" cy="24" r="2.8" fill="#2d3b46" />
+            </svg>
+            <span></span>
+          </button>
+          <button id="vest" title="방탄조끼">
+            <svg viewBox="0 0 40 36">
+              <path
+                d="M10 2L16 3Q20 13 24 3L30 2L31 12L35 17L33 33H7L5 17L9 12Z"
+                fill="#e2e8ef"
+                stroke="#101e2a"
+                stroke-width="2.5"
+              />
+              <path fill="#889eac" d="M12 5L15 6Q20 17 25 6L28 5L29 14L32 17V30H8V17L11 14Z" />
+              <path fill="#dfe5eb" d="M14 14H26V18H14ZM9 21H15V28H9ZM17 21H23V28H17ZM25 21H31V28H25Z" />
+            </svg>
+            <span></span>
+          </button>
+        </div>
+        <div class="plate" id="bars">
+          <div class="stat">
+            <svg viewBox="0 0 26 24">
+              <path d="M13 23L3 13Q-3 6 4 2Q9 -1 13 4Q19 -1 23 3Q28 8 22 14Z" />
+            </svg>
+            <div><i id="hp"></i></div>
+            <span id="hpText">100</span>
+          </div>
+          <div class="stat">
+            <svg viewBox="0 0 26 24"><path d="M13 1H23L15 10H21L6 24L10 14H4Z" /></svg>
+            <div><i id="energy"></i></div>
+            <span id="energyText">100</span>
+          </div>
+        </div>
+      </section>
+      <section id="inventory">
+        <div id="readout">
+          <button id="armory" title="내 장비 (Tab)" aria-label="내 장비">
+            <svg viewBox="0 0 24 24">
+              <rect x="8" y="2" width="8" height="6" rx="2" />
+              <rect x="4" y="5" width="16" height="17" rx="5" />
+              <path d="M4 14H20M9 14V16M9 9H15" /></svg
+            ><small>TAB</small>
+          </button>
+          <div id="current"></div>
+          <div id="mode"></div>
+          <div id="ammo">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path
+                d="M2 18V8L5 2L8 8V18ZM10 18V8L13 2L16 8V18ZM18 18V10L20.5 5L23 10V18ZM2 20H8V23H2ZM10 20H16V23H10ZM18 20H23V23H18Z"
+              /></svg
+            ><span id="rounds"></span><small id="reserve"></small>
+          </div>
+        </div>
+        <div id="slots"></div>
+      </section>
+      <div id="matchInfo"></div>
+      <div id="announcement"></div>
+      <div id="feed"></div>
+    </main>
+    <div id="toast" role="status"></div>
+    <dialog id="panel">
+      <header>
+        <h2></h2>
+        <button id="close" title="닫기" aria-label="닫기">×</button>
+      </header>
+      <article></article>
+    </dialog>
+    <script src="./shared.js"></script>
+    <script src="./terrain.js"></script>
+    <script src="./icons.js"></script>
+    <script src="./game.js"></script>
+    <script src="./ui.js"></script>
+    <script src="./vendor/peerjs.min.js"></script>
+    <script src="./link.js"></script>
+    <script src="./home.js"></script>
+    <script src="./room.js"></script>
+  </body>
+</html>
